@@ -110,7 +110,9 @@ export function SessionDetailView({ sessionId }: Props) {
             Gerar Novamente
           </Button>
         )}
-        {session.status === "error" && (
+        {(session.status === "error" ||
+          session.status === "transcribing" ||
+          session.status === "summarizing") && (
           <Button variant="secondary" size="sm" onClick={handleRetry}>
             <RotateCcw className="h-4 w-4" />
             Tentar Novamente

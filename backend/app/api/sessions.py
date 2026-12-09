@@ -118,8 +118,18 @@ async def retry_session(session_id: int, db: AsyncSession = Depends(get_db)):
     if not session:
         raise HTTPException(404, "Session not found")
 
-    if session.status != SessionStatus.ERROR:
+    if session.status not in (
+        SessionStatus.ERROR,
+        SessionStatus.TRANSCRIBING,
+        SessionStatus.SUMMARIZING,
+    ):
         raise HTTPException(400, "Can only retry sessions in error state")
+
+    # TRANSCRIBING/SUMMARIZING reaching this point means a worker died
+    # mid-processing (compose down, crash, OOM-kill): the Celery task is gone,
+    # so re-dispatching is safe. Transcription restarts from zero — partial
+    # chunk work is not persisted (the summary branch below still resumes
+    # when a transcription already exists).
 
     session.error_message = None
 
