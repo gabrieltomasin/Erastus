@@ -2,10 +2,12 @@ FROM nvidia/cuda:12.9.1-cudnn-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Install Python 3.12 via deadsnakes PPA + ffmpeg
+# Install Python 3.12 via deadsnakes PPA + ffmpeg + gcc (triton JIT-compiles
+# its CUDA utils module at runtime; transformers uses liger kernels via triton)
 RUN apt-get update && apt-get install -y --no-install-recommends software-properties-common && \
     add-apt-repository -y ppa:deadsnakes/ppa && \
     apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
     python3.12 \
     python3.12-venv \
     python3.12-dev \
