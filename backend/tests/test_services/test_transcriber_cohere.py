@@ -234,3 +234,115 @@ def test_plan_chunks_short_audio_returns_original(tmp_path, monkeypatch):
     f.write_bytes(b"x")
     assert Transcriber()._plan_chunks(f, duration=10.0, work_dir=tmp_path) == [f]
     assert not called["ffmpeg"]
+
+
+# -- Silero VAD ---------------------------------------------------------------
+
+
+@pytest.fixture
+def fake_silero(monkeypatch):
+    """Stub the silero_vad package; tests control speech segments via the dict."""
+    import sys
+
+    calls = {"segments": [{"start": 32000, "end": 64000}]}  # speech between 2s and 4s
+
+    def fake_get_speech_timestamps(audio, model, **kwargs):
+        return calls["segments"]
+
+    mod = types.SimpleNamespace(
+        load_silero_vad=lambda: object(),
+        get_speech_timestamps=fake_get_speech_timestamps,
+    )
+    monkeypatch.setitem(sys.modules, "silero_vad", mod)
+    return calls
+
+
+def _pcm_waveform():
+    import numpy as np
+    return np.zeros(160000, dtype="float32")  # 10s of 16kHz mono
+
+
+@pytest.fixture
+def vad_transcriber(monkeypatch, fake_silero):
+    import numpy as np
+
+    t = Transcriber()
+    processor = FakeProcessor()
+    monkeypatch.setattr(t, "_load_model", lambda: (FakeModel(), processor))
+    monkeypatch.setattr(Transcriber, "_probe_duration", staticmethod(lambda p: 10.0))
+    monkeypatch.setattr(Transcriber, "_decode_pcm", staticmethod(lambda p: _pcm_waveform()))
+    monkeypatch.setattr(settings, "TRANSCRIBE_VAD", True)
+    t._test_processor = processor
+    return t
+
+
+async def test_vad_trims_silence_and_offsets_words(vad_transcriber, wav_file, monkeypatch):
+    import numpy as np
+
+    seen = {}
+
+    real_infer = Transcriber._run_inference
+
+    def spy_infer(self, model, processor, audio, lang, duration):
+        seen["audio"] = audio
+        seen["duration"] = duration
+        return real_infer(self, model, processor, audio, lang, duration)
+
+    monkeypatch.setattr(Transcriber, "_run_inference", spy_infer)
+
+    result = vad_transcriber.transcribe(wav_file)
+
+    # speech at 2s-4s minus 150ms pad -> trim starts at 1.85s, slice is 2.3s long
+    assert isinstance(seen["audio"], np.ndarray)
+    assert seen["duration"] == pytest.approx(2.3)
+    # word timestamps (relative to the trim) get the trim offset added
+    assert result.segments[0]["start"] == pytest.approx(1.85)
+    assert result.text == "uma espada brilhando na escuridão."
+
+
+async def test_vad_skips_chunk_without_speech(vad_transcriber, wav_file, fake_silero):
+    fake_silero["segments"] = []
+    result = vad_transcriber.transcribe(wav_file)
+    assert result.text == ""
+    assert result.segments == []
+
+
+async def test_vad_disabled_passes_path_through(monkeypatch, wav_file):
+    t = Transcriber()
+    seen = {}
+
+    def fake_infer(self, model, processor, audio, lang, duration):
+        seen["audio"] = audio
+        return "texto", []
+
+    monkeypatch.setattr(t, "_load_model", lambda: (FakeModel(), FakeProcessor()))
+    monkeypatch.setattr(Transcriber, "_run_inference", fake_infer)
+    monkeypatch.setattr(Transcriber, "_probe_duration", staticmethod(lambda p: 10.0))
+    monkeypatch.setattr(settings, "TRANSCRIBE_VAD", False)
+
+    result = t.transcribe(wav_file)
+    assert isinstance(seen["audio"], Path)
+    assert result.text == "texto"
+
+
+async def test_vad_unavailable_falls_back_to_path(monkeypatch, wav_file):
+    import sys
+
+    # simulate missing silero-vad package
+    monkeypatch.setitem(sys.modules, "silero_vad", None)
+    monkeypatch.setattr(Transcriber, "_probe_duration", staticmethod(lambda p: 10.0))
+    monkeypatch.setattr(settings, "TRANSCRIBE_VAD", True)
+
+    t = Transcriber()
+    seen = {}
+
+    def fake_infer(self, model, processor, audio, lang, duration):
+        seen["audio"] = audio
+        return "texto", []
+
+    monkeypatch.setattr(t, "_load_model", lambda: (FakeModel(), FakeProcessor()))
+    monkeypatch.setattr(Transcriber, "_run_inference", fake_infer)
+
+    result = t.transcribe(wav_file)
+    assert isinstance(seen["audio"], Path)
+    assert result.text == "texto"

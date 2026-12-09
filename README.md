@@ -107,6 +107,10 @@ All settings are in `.env` (see `.env.example`):
 | `TRANSCRIBE_NUM_BEAMS` | Beam size (word timestamps require `1`) | `1` |
 | `TRANSCRIPT_MODE` | `verbatim` (keeps fillers) or `clean` | `verbatim` |
 | `TRANSCRIBE_MAX_CHUNK_SECONDS` | Audio longer than this is split before the model (bounds VRAM; cuts at silences) | `300` |
+| `TRANSCRIBE_VAD` | Silero VAD (CPU): skips silent chunks and trims silence before the model | `true` |
+| `TRANSCRIBE_VAD_THRESHOLD` | Silero speech probability threshold | `0.5` |
+| `TRANSCRIBE_VAD_MIN_SILENCE_MS` | Pauses shorter than this don't split speech segments | `500` |
+| `TRANSCRIBE_VAD_SPEECH_PAD_MS` | Silence kept around speech when trimming | `150` |
 | `LLM_API_BASE_URL` | OpenAI-compatible API base URL | — |
 | `LLM_API_KEY` | API key | — |
 | `LLM_MODEL` | Model name | — |

@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     TRANSCRIBE_NUM_BEAMS: int = 1  # word timestamps require greedy decoding
     TRANSCRIPT_MODE: str = "verbatim"  # "verbatim" or "clean"
     TRANSCRIBE_MAX_CHUNK_SECONDS: int = 300  # split longer audio before the model (VRAM bound)
+    TRANSCRIBE_VAD: bool = True  # Silero VAD: skip silent chunks, trim silence edges
+    TRANSCRIBE_VAD_THRESHOLD: float = 0.5
+    TRANSCRIBE_VAD_MIN_SILENCE_MS: int = 500
+    TRANSCRIBE_VAD_SPEECH_PAD_MS: int = 150
 
     LLM_API_BASE_URL: str = ""
     LLM_API_KEY: str = ""

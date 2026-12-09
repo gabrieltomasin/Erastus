@@ -41,6 +41,7 @@ class Transcriber:
         self.model_name = model_name or settings.TRANSCRIBE_MODEL
         self._model = None
         self._processor = None
+        self._vad = None
 
     # -- model lifecycle ---------------------------------------------------
 
@@ -82,6 +83,8 @@ class Transcriber:
     # -- public API ----------------------------------------------------------
 
     def transcribe(self, audio_path: str, language: str | None = None) -> TranscriptionResult:
+        import numpy as np
+
         path = Path(audio_path)
         if not path.exists():
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
@@ -95,6 +98,7 @@ class Transcriber:
 
         text_parts: list[str] = []
         words: list[dict] = []
+        vad_ready = self._vad_ready()
 
         with tempfile.TemporaryDirectory(prefix="erastus-transcribe-") as tmp:
             chunks = self._plan_chunks(path, duration, Path(tmp))
@@ -106,14 +110,29 @@ class Transcriber:
                         f"Transcribing chunk {i + 1}/{len(chunks)} "
                         f"(offset {offset:.1f}s, {chunk_duration:.1f}s)"
                     )
+
+                # Silero VAD: skip silent chunks, trim silence at the edges
+                audio: np.ndarray | Path = chunk
+                trim_start = 0.0
+                infer_duration = chunk_duration
+                if vad_ready:
+                    speech = self._chunk_speech(chunk)
+                    if speech is None:
+                        logger.info(f"Chunk {i + 1}/{len(chunks)} skipped: no speech detected")
+                        offset += chunk_duration
+                        continue
+                    audio, trim_start = speech
+                    infer_duration = len(audio) / 16000.0
+
                 chunk_text, chunk_words = self._run_inference(
-                    model, processor, chunk, lang, chunk_duration
+                    model, processor, audio, lang, infer_duration
                 )
-                text_parts.append(chunk_text.strip())
+                if chunk_text.strip():
+                    text_parts.append(chunk_text.strip())
                 for w in chunk_words:
                     words.append({
-                        "start": offset + w["start"],
-                        "end": offset + w["end"],
+                        "start": offset + trim_start + w["start"],
+                        "end": offset + trim_start + w["end"],
                         "text": w["text"],
                     })
                 offset += chunk_duration
@@ -228,23 +247,96 @@ class Transcriber:
         except ImportError:
             pass
 
+    # -- Silero VAD ------------------------------------------------------------
+
+    def _vad_ready(self) -> bool:
+        """True when VAD is enabled AND usable (silero-vad importable, ffmpeg present)."""
+        return self._load_vad() is not False and self._has_ffmpeg()
+
+    def _load_vad(self):
+        """Lazily load the Silero VAD model. Returns False if disabled/unavailable."""
+        if self._vad is None:
+            if not settings.TRANSCRIBE_VAD:
+                self._vad = False
+            else:
+                try:
+                    from silero_vad import load_silero_vad
+
+                    self._vad = load_silero_vad()
+                    logger.info("Silero VAD loaded")
+                except Exception as e:
+                    logger.warning(
+                        f"Silero VAD unavailable ({e}); chunks are transcribed in full"
+                    )
+                    self._vad = False
+        return self._vad
+
+    def _chunk_speech(self, path: Path) -> tuple["np.ndarray", float] | None:
+        """Decode a chunk to 16kHz mono and trim everything Silero VAD marks
+        as non-speech. Returns (trimmed waveform, trim offset in seconds),
+        or None when the chunk contains no speech at all."""
+        import numpy as np
+        from silero_vad import get_speech_timestamps
+
+        audio = self._decode_pcm(path)
+        segments = get_speech_timestamps(
+            audio,
+            self._load_vad(),
+            threshold=settings.TRANSCRIBE_VAD_THRESHOLD,
+            sampling_rate=16000,
+            min_silence_duration_ms=settings.TRANSCRIBE_VAD_MIN_SILENCE_MS,
+        )
+        if not segments:
+            return None
+
+        pad = int(settings.TRANSCRIBE_VAD_SPEECH_PAD_MS * 16000 / 1000)
+        start = max(0, int(segments[0]["start"]) - pad)
+        end = min(len(audio), int(segments[-1]["end"]) + pad)
+        if end <= start:
+            return None
+        return audio[start:end], start / 16000.0
+
+    def _decode_pcm(self, path: Path) -> "np.ndarray":
+        """Decode any audio file to raw 16kHz mono float32 PCM via ffmpeg."""
+        import numpy as np
+
+        result = subprocess.run(
+            [
+                "ffmpeg", "-v", "error",
+                "-i", str(path),
+                "-vn", "-ac", "1", "-ar", "16000",
+                "-f", "f32le", "pipe:1",
+            ],
+            capture_output=True,
+        )
+        # writable copy: Silero converts the array to a tensor and warns on
+        # read-only buffers (np.frombuffer returns one)
+        audio = np.frombuffer(result.stdout, dtype=np.float32).copy()
+        if audio.size == 0:
+            raise TranscriptionError(f"ffmpeg decoded no audio from {path}")
+        return audio
+
     # -- inference -----------------------------------------------------------
 
-    def _run_inference(self, model, processor, audio_path: Path, lang: str | None, duration: float) -> tuple[str, list[dict]]:
+    def _run_inference(self, model, processor, audio: "np.ndarray | Path", lang: str | None, duration: float) -> tuple[str, list[dict]]:
+        import numpy as np
         import torch
 
         kwargs = {"language": lang, "transcript_mode": settings.TRANSCRIPT_MODE}
-        try:
-            inputs = processor.apply_transcription_request(str(audio_path), **kwargs)
-        except Exception as e:
-            if audio_path.suffix.lower() == ".wav":
-                raise
-            logger.warning(f"Processor could not load {audio_path.suffix} directly ({e}); converting to wav")
-            inputs = None
+        if isinstance(audio, np.ndarray):
+            inputs = processor.apply_transcription_request(audio, **kwargs)
+        else:
+            try:
+                inputs = processor.apply_transcription_request(str(audio), **kwargs)
+            except Exception as e:
+                if audio.suffix.lower() == ".wav":
+                    raise
+                logger.warning(f"Processor could not load {audio.suffix} directly ({e}); converting to wav")
+                inputs = None
 
-        if inputs is None:
-            converted = self._convert_to_wav(audio_path)
-            inputs = processor.apply_transcription_request(str(converted), **kwargs)
+            if inputs is None:
+                converted = self._convert_to_wav(audio)
+                inputs = processor.apply_transcription_request(str(converted), **kwargs)
 
         inputs = inputs.to(model.device, dtype=model.dtype)
         with torch.inference_mode():

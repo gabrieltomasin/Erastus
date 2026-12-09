@@ -22,6 +22,9 @@ dependencies = [
     "accelerate>=1.0",
     "librosa>=0.11",
     "soundfile>=0.12",
+    "numpy>=1.26",
+    "silero-vad>=5.1",
+    "onnxruntime>=1.18",
     "python-json-logger>=2.0",
 ]
 
