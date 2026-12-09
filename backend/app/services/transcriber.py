@@ -93,10 +93,33 @@ class Transcriber:
         logger.info(f"Starting transcription: {audio_path} (language={lang or 'auto'})")
         model, processor = self._load_model()
 
-        with tempfile.TemporaryDirectory(prefix="erastus-transcribe-") as tmp:
-            source = self._ensure_decodable(path, Path(tmp))
-            text, words = self._run_inference(model, processor, source, lang, duration)
+        text_parts: list[str] = []
+        words: list[dict] = []
 
+        with tempfile.TemporaryDirectory(prefix="erastus-transcribe-") as tmp:
+            chunks = self._plan_chunks(path, duration, Path(tmp))
+            offset = 0.0
+            for i, chunk in enumerate(chunks):
+                chunk_duration = self._probe_duration(chunk) if len(chunks) > 1 else duration
+                if len(chunks) > 1:
+                    logger.info(
+                        f"Transcribing chunk {i + 1}/{len(chunks)} "
+                        f"(offset {offset:.1f}s, {chunk_duration:.1f}s)"
+                    )
+                chunk_text, chunk_words = self._run_inference(
+                    model, processor, chunk, lang, chunk_duration
+                )
+                text_parts.append(chunk_text.strip())
+                for w in chunk_words:
+                    words.append({
+                        "start": offset + w["start"],
+                        "end": offset + w["end"],
+                        "text": w["text"],
+                    })
+                offset += chunk_duration
+                self._free_memory()
+
+        text = " ".join(text_parts)
         segments = self._group_words(words)
         logger.info(
             f"Transcription complete: {len(text)} chars, {duration:.1f}s audio, "
@@ -108,6 +131,102 @@ class Transcriber:
             duration=duration,
             segments=segments,
         )
+
+    # -- chunk planning ------------------------------------------------------
+
+    def _plan_chunks(self, path: Path, duration: float, work_dir: Path) -> list[Path]:
+        """Keep per-call memory bounded: long audio is split into chunks before
+        the model, cut at silence boundaries when ffmpeg can find them.
+
+        Short audio (or anything when ffmpeg is unavailable) goes through in a
+        single pass, letting the processor's internal 35s splitting do its job.
+        """
+        max_chunk = settings.TRANSCRIBE_MAX_CHUNK_SECONDS
+        if duration <= max_chunk:
+            return [path]
+        if not self._has_ffmpeg():
+            logger.warning(
+                f"Audio is {duration:.0f}s but ffmpeg is unavailable; transcribing in a "
+                "single pass (may require a lot of VRAM for long audio)"
+            )
+            return [path]
+
+        work_dir.mkdir(parents=True, exist_ok=True)
+        cuts = self._silence_cut_points(path, duration, max_chunk)
+
+        chunks: list[Path] = []
+        start = 0.0
+        for cut in cuts + [duration]:
+            out = work_dir / f"chunk_{len(chunks):04d}.wav"
+            subprocess.run(
+                [
+                    "ffmpeg", "-y", "-v", "error",
+                    "-ss", f"{start:.3f}",
+                    "-t", f"{max(cut - start, 0.1):.3f}",
+                    "-i", str(path),
+                    "-vn", "-ac", "1", "-ar", "16000",
+                    str(out),
+                ],
+                check=True, capture_output=True, text=True,
+            )
+            chunks.append(out)
+            start = cut
+
+        logger.info(
+            f"Split {duration:.0f}s of audio into {len(chunks)} chunks "
+            f"(max {max_chunk}s, cut at silences)"
+        )
+        return chunks
+
+    @staticmethod
+    def _silence_cut_points(path: Path, duration: float, max_chunk: float) -> list[float]:
+        """Pick cut times near every k*max_chunk boundary, preferring the middle
+        of a silence interval so no word is sliced in half."""
+        probe = subprocess.run(
+            [
+                "ffmpeg", "-i", str(path),
+                "-af", "silencedetect=noise=-35dB:d=0.4",
+                "-f", "null", "-",
+            ],
+            capture_output=True, text=True,
+        )
+        silences: list[tuple[float, float]] = []
+        start = None
+        for line in probe.stderr.splitlines():
+            if "silence_start:" in line:
+                try:
+                    start = float(line.split("silence_start:", 1)[1].strip().split(" ")[0])
+                except ValueError:
+                    start = None
+            elif "silence_end:" in line and start is not None:
+                try:
+                    end = float(line.split("silence_end:", 1)[1].split("|")[0].strip())
+                    silences.append((start, end))
+                except ValueError:
+                    pass
+                start = None
+
+        cuts: list[float] = []
+        boundary = max_chunk
+        while boundary < duration - 30:  # avoid a tiny trailing chunk
+            candidates = [
+                (s + e) / 2 for s, e in silences
+                if boundary - 60 <= (s + e) / 2 <= boundary + 60
+            ]
+            cut = min(candidates, key=lambda c: abs(c - boundary)) if candidates else boundary
+            if cuts and cut - cuts[-1] < 10:
+                cut = boundary  # silences clustered too close; fall back to a hard cut
+            cuts.append(cut)
+            boundary = cut + max_chunk
+        return cuts
+
+    def _free_memory(self):
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except ImportError:
+            pass
 
     # -- inference -----------------------------------------------------------
 
@@ -201,10 +320,6 @@ class Transcriber:
         return segments
 
     # -- audio decoding helpers --------------------------------------------------
-
-    def _ensure_decodable(self, path: Path, work_dir: Path) -> Path:
-        """Leave the file as-is; exotic containers are converted lazily on failure."""
-        return path
 
     def _convert_to_wav(self, path: Path) -> Path:
         if not self._has_ffmpeg():

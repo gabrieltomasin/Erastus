@@ -1,6 +1,7 @@
 """Unit tests for the local Cohere Transcribe 2 Nano transcriber (no model download)."""
 
 import types
+from pathlib import Path
 
 import pytest
 
@@ -101,7 +102,10 @@ def fake_torch(monkeypatch):
     import contextlib
     import sys
 
-    fake = types.SimpleNamespace(inference_mode=contextlib.nullcontext)
+    fake = types.SimpleNamespace(
+        inference_mode=contextlib.nullcontext,
+        cuda=types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None),
+    )
     monkeypatch.setitem(sys.modules, "torch", fake)
 
 
@@ -189,3 +193,44 @@ def test_device_resolution_invalid(monkeypatch):
     monkeypatch.setattr(settings, "TRANSCRIBE_DEVICE", "bogus")
     with pytest.raises(TranscriptionError):
         Transcriber._resolve_device(fake_torch)
+
+
+# -- chunk planning -----------------------------------------------------------
+
+
+def _fake_ffmpeg_run(result):
+    def fake_run(cmd, **kwargs):
+        return types.SimpleNamespace(stderr=result, stdout="")
+    return fake_run
+
+
+def test_silence_cut_points_prefers_silence_middle(monkeypatch):
+    stderr = (
+        "[silencedetect @ 0x0] silence_start: 280.1\n"
+        "[silencedetect @ 0x0] silence_end: 284.3 | silence_duration: 4.2\n"
+    )
+    monkeypatch.setattr("app.services.transcriber.subprocess.run", _fake_ffmpeg_run(stderr))
+    cuts = Transcriber._silence_cut_points(Path("audio.wav"), duration=700.0, max_chunk=300.0)
+    # first cut rides the silence near the 300s boundary; the next boundary
+    # (582.2s) finds no silence in its ±60s window and falls back to a hard cut
+    assert cuts == pytest.approx([282.2, 582.2])
+
+
+def test_silence_cut_points_without_silence_hard_cuts(monkeypatch):
+    monkeypatch.setattr("app.services.transcriber.subprocess.run", _fake_ffmpeg_run(""))
+    cuts = Transcriber._silence_cut_points(Path("audio.wav"), duration=700.0, max_chunk=300.0)
+    assert cuts == [300.0, 600.0]
+
+
+def test_plan_chunks_short_audio_returns_original(tmp_path, monkeypatch):
+    called = {"ffmpeg": False}
+
+    def no_ffmpeg(cmd, **kwargs):
+        called["ffmpeg"] = True
+        raise AssertionError("ffmpeg should not run for short audio")
+
+    monkeypatch.setattr("app.services.transcriber.subprocess.run", no_ffmpeg)
+    f = tmp_path / "a.wav"
+    f.write_bytes(b"x")
+    assert Transcriber()._plan_chunks(f, duration=10.0, work_dir=tmp_path) == [f]
+    assert not called["ffmpeg"]

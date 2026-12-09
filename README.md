@@ -106,6 +106,7 @@ All settings are in `.env` (see `.env.example`):
 | `TRANSCRIBE_LANGUAGE` | ISO-639-1 code, or `auto` for detection | `pt` |
 | `TRANSCRIBE_NUM_BEAMS` | Beam size (word timestamps require `1`) | `1` |
 | `TRANSCRIPT_MODE` | `verbatim` (keeps fillers) or `clean` | `verbatim` |
+| `TRANSCRIBE_MAX_CHUNK_SECONDS` | Audio longer than this is split before the model (bounds VRAM; cuts at silences) | `300` |
 | `LLM_API_BASE_URL` | OpenAI-compatible API base URL | — |
 | `LLM_API_KEY` | API key | — |
 | `LLM_MODEL` | Model name | — |
