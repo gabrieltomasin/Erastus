@@ -16,7 +16,12 @@ dependencies = [
     "httpx>=0.27",
     "tenacity>=8.2",
     "tiktoken>=0.7",
-    "faster-whisper>=1.0",
+    "torch>=2.6",
+    "torchaudio>=2.6",
+    "transformers>=5.27",
+    "accelerate>=1.0",
+    "librosa>=0.11",
+    "soundfile>=0.12",
     "python-json-logger>=2.0",
 ]
 
@@ -33,3 +38,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

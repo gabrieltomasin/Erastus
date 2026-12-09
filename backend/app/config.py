@@ -10,10 +10,12 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./data/uploads"
     MAX_AUDIO_SIZE_MB: int = 2048
 
-    WHISPER_MODEL: str = "large-v3"
-    WHISPER_DEVICE: str = "cuda"
-    WHISPER_COMPUTE_TYPE: str = "float16"
-    WHISPER_LANGUAGE: str = "pt"
+    TRANSCRIBE_MODEL: str = "CohereLabs/cohere-transcribe-2.0-nano"
+    TRANSCRIBE_DEVICE: str = "auto"  # "auto", "cuda" or "cpu"
+    TRANSCRIBE_DTYPE: str | None = None  # None = fp16 on cuda / fp32 on cpu
+    TRANSCRIBE_LANGUAGE: str = "pt"  # ISO-639-1 code, or "auto" for detection
+    TRANSCRIBE_NUM_BEAMS: int = 1  # word timestamps require greedy decoding
+    TRANSCRIPT_MODE: str = "verbatim"  # "verbatim" or "clean"
 
     LLM_API_BASE_URL: str = ""
     LLM_API_KEY: str = ""

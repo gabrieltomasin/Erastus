@@ -1,11 +1,11 @@
 # Erastus
 
-Upload audio recordings of your RPG sessions, automatically transcribe them with Whisper, and generate structured AI summaries with campaign context awareness.
+Upload audio recordings of your RPG sessions, automatically transcribe them locally with Cohere Transcribe 2 Nano, and generate structured AI summaries with campaign context awareness.
 
 ## Features
 
 - **Audio upload** — drag-and-drop support for `.mp3`, `.wav`, `.m4a`, `.flac`, single or multiple files, and `.zip` archives (extracted and flattened automatically)
-- **GPU-accelerated transcription** — faster-whisper with configurable models (`medium`, `large-v3`, `large-v3-turbo`). Multi-file sessions are interleaved by timestamp into one chronological transcript with speaker labels
+- **Local transcription** — Cohere Transcribe 2 Nano (450M, Apache 2.0, open weights) via `transformers`, with word-level timestamps. Multi-file sessions are interleaved by timestamp into one chronological transcript with speaker labels. Audio of any length is handled — the processor splits long files at quiet points
 - **AI summarization** — OpenAI-compatible API (DeepSeek, OpenRouter, etc.) with campaign context injection
 - **Campaign management** — persistent context that improves future summaries as sessions accumulate, with AI-generated campaign context and session reordering
 - **Rich text editor** — TipTap-based editor for reviewing and refining summaries
@@ -18,7 +18,7 @@ Upload audio recordings of your RPG sessions, automatically transcribe them with
 |-------|-----------|
 | Backend | FastAPI, SQLAlchemy 2 (async), PostgreSQL |
 | Task Queue | Celery, Redis |
-| Transcription | faster-whisper (CTranslate2, CUDA) |
+| Transcription | Cohere Transcribe 2 Nano (transformers, local) |
 | Summarization | OpenAI-compatible chat completions API |
 | Frontend | Next.js 16, React 19, TailwindCSS 4, TipTap |
 | Deployment | Docker Compose |
@@ -83,7 +83,7 @@ cd frontend
 npm install
 npm run dev
 
-# Celery worker (separate terminal, requires local GPU + faster-whisper)
+# Celery worker (separate terminal; downloads the model from Hugging Face on first run)
 cd backend
 source .venv/bin/activate
 celery -A app.workers.celery_app worker --loglevel=info --concurrency=1
@@ -100,10 +100,12 @@ All settings are in `.env` (see `.env.example`):
 | `CELERY_BROKER_URL` | Celery broker | `redis://localhost:6379/1` |
 | `CELERY_RESULT_BACKEND` | Celery result backend | `redis://localhost:6379/2` |
 | `UPLOAD_DIR` | Audio file storage directory | `./data/uploads` |
-| `WHISPER_MODEL` | Whisper model size | `large-v3` |
-| `WHISPER_DEVICE` | `cuda` or `cpu` | `cuda` |
-| `WHISPER_COMPUTE_TYPE` | Precision | `float16` |
-| `WHISPER_LANGUAGE` | Language code | `pt` |
+| `TRANSCRIBE_MODEL` | Hugging Face model id | `CohereLabs/cohere-transcribe-2.0-nano` |
+| `TRANSCRIBE_DEVICE` | `auto`, `cuda` or `cpu` | `auto` |
+| `TRANSCRIBE_DTYPE` | `float16`, `bfloat16`, `float32`, or empty for auto (fp16 on cuda / fp32 on cpu) | — |
+| `TRANSCRIBE_LANGUAGE` | ISO-639-1 code, or `auto` for detection | `pt` |
+| `TRANSCRIBE_NUM_BEAMS` | Beam size (word timestamps require `1`) | `1` |
+| `TRANSCRIPT_MODE` | `verbatim` (keeps fillers) or `clean` | `verbatim` |
 | `LLM_API_BASE_URL` | OpenAI-compatible API base URL | — |
 | `LLM_API_KEY` | API key | — |
 | `LLM_MODEL` | Model name | — |
@@ -117,7 +119,7 @@ All settings are in `.env` (see `.env.example`):
 Audio upload triggers a Celery task chain:
 
 1. **`process_session`** dispatches `transcribe_session` → `_dispatch_summarize` → `summarize_session`
-2. **Transcription** uses faster-whisper; for multi-file uploads, segments from all files are interleaved by timestamp with speaker labels so the transcript reads as one chronological conversation
+2. **Transcription** runs Cohere Transcribe 2 Nano locally via transformers; for multi-file uploads, segments from all files are interleaved by timestamp with speaker labels so the transcript reads as one chronological conversation
 3. **Summarization** calls the configured OpenAI-compatible LLM
 4. **Campaign context** aggregates all session summaries into `campaign.general_context`, injected into each new summary — so summaries improve as the campaign grows
 
