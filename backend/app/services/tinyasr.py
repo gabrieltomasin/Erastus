@@ -90,15 +90,16 @@ class TinyAsrLibrary:
         P = ctypes.c_void_p
         SZ = ctypes.c_size_t
         U32 = ctypes.c_uint32
+        CSTR = ctypes.c_char_p
 
         lib.tinyasr_version.restype = U32
         lib.tinyasr_version.argtypes = []
 
         lib.tinyasr_load_file.restype = P
-        lib.tinyasr_load_file.argtypes = [c_char_p, c_char_p, c_char_p, SZ]
+        lib.tinyasr_load_file.argtypes = [CSTR, CSTR, CSTR, SZ]
 
         lib.tinyasr_set_para_file.restype = ctypes.c_int
-        lib.tinyasr_set_para_file.argtypes = [P, c_char_p, c_char_p, SZ]
+        lib.tinyasr_set_para_file.argtypes = [P, CSTR, CSTR, SZ]
 
         lib.tinyasr_free.restype = None
         lib.tinyasr_free.argtypes = [P]
@@ -109,16 +110,16 @@ class TinyAsrLibrary:
         lib.tinyasr_lang_count.restype = U32
         lib.tinyasr_lang_count.argtypes = [P]
 
-        lib.tinyasr_lang.restype = c_char_p
+        lib.tinyasr_lang.restype = CSTR
         lib.tinyasr_lang.argtypes = [P, U32]
 
         lib.tinyasr_file_new.restype = P
-        lib.tinyasr_file_new.argtypes = [P, c_char_p, U32, c_char_p, SZ]
+        lib.tinyasr_file_new.argtypes = [P, CSTR, U32, CSTR, SZ]
 
         lib.tinyasr_file_push.restype = None
         lib.tinyasr_file_push.argtypes = [P, ctypes.POINTER(ctypes.c_float), SZ]
 
-        lib.tinyasr_file_next.restype = c_char_p
+        lib.tinyasr_file_next.restype = CSTR
         lib.tinyasr_file_next.argtypes = [P]
 
         lib.tinyasr_file_finish.restype = None
