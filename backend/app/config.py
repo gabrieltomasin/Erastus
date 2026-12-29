@@ -10,17 +10,15 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./data/uploads"
     MAX_AUDIO_SIZE_MB: int = 2048
 
-    TRANSCRIBE_MODEL: str = "CohereLabs/cohere-transcribe-2.0-nano"
-    TRANSCRIBE_DEVICE: str = "auto"  # "auto", "cuda" or "cpu"
-    TRANSCRIBE_DTYPE: str | None = None  # None = fp16 on cuda / fp32 on cpu
-    TRANSCRIBE_LANGUAGE: str = "pt"  # ISO-639-1 code, or "auto" for detection
-    TRANSCRIBE_NUM_BEAMS: int = 1  # word timestamps require greedy decoding
-    TRANSCRIPT_MODE: str = "verbatim"  # "verbatim" or "clean"
-    TRANSCRIBE_MAX_CHUNK_SECONDS: int = 300  # split longer audio before the model (VRAM bound)
-    TRANSCRIBE_VAD: bool = True  # Silero VAD: skip silent chunks, trim silence edges
-    TRANSCRIBE_VAD_THRESHOLD: float = 0.5
-    TRANSCRIBE_VAD_MIN_SILENCE_MS: int = 500
-    TRANSCRIBE_VAD_SPEECH_PAD_MS: int = 150
+    # Transcription engine: tinyasr (Rust INT4, CPU-only, direct C API binding)
+    TINYASR_LIB_PATH: str = "./vendor/tinyasr/libtinyasr.so"
+    TINYASR_MODEL_PATH: str = "./vendor/tinyasr/en-es-it-pt.tzf"  # en/es/it/pt recognizer
+    TINYASR_VAD_PATH: str = "./vendor/tinyasr/silero_vad.onnx"  # Silero VAD v5/v6
+    TINYASR_PARA_PATH: str | None = "./vendor/tinyasr/tinypar.tpar"  # paragraph model (optional)
+    TINYASR_BEAM: int = 0  # 0 = library default (4); 1 = greedy/fastest
+    TINYASR_THREADS: int = 0  # 0 = all CPU cores
+    TINYASR_PUSH_SECONDS: float = 30.0  # PCM block size streamed into the engine
+    TRANSCRIBE_LANGUAGE: str = "pt"  # ISO-639-1 code; 'auto' is NOT supported by tinyasr
 
     LLM_API_BASE_URL: str = ""
     LLM_API_KEY: str = ""
