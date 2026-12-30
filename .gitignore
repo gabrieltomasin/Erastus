@@ -39,3 +39,6 @@ Thumbs.db
 
 # Docker
 docker-compose.override.yml
+
+# libtinyasr is built per-arch (Docker multi-stage or scripts/build_tinyasr.sh); never commit the binary
+backend/vendor/tinyasr/libtinyasr.so

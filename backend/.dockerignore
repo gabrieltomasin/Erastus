@@ -1,0 +1,8 @@
+# the engine .so is compiled in the tinyasr-builder stage of Dockerfile.worker;
+# a stale local copy in the context must never override it
+vendor/tinyasr/libtinyasr.so
+.venv/
+__pycache__/
+*.pyc
+.env
+tests/

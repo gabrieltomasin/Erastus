@@ -1,3 +1,18 @@
+# Stage 1: build libtinyasr (Rust cdylib) for the target arch at image-build
+# time. The .so is never vendored prebuilt — an ARM-built binary fails dlopen
+# in an x86 container with a misleading "No such file or directory".
+FROM rust:1-slim-bookworm AS tinyasr-builder
+# bookworm's glibc (2.36) is older than the runtime image's (24.04, 2.39),
+# so the artifact is forward-compatible. Override with --build-arg TINYASR_REF=<tag>
+ARG TINYASR_REF=main
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+RUN git clone --depth 1 --branch "$TINYASR_REF" https://github.com/dkaraush/tinyasr /tinyasr
+# the crate ships as rlib+staticlib; add cdylib so ctypes can dlopen it
+RUN sed -i 's/crate-type = \[[^]]*\]/crate-type = ["cdylib", "staticlib"]/' /tinyasr/Cargo.toml \
+    && grep -q 'crate-type = \["cdylib"' /tinyasr/Cargo.toml \
+    && cargo build --release --features c-api --manifest-path /tinyasr/Cargo.toml
+
 FROM nvidia/cuda:12.9.1-cudnn-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -26,5 +41,9 @@ RUN pip install --no-cache-dir --break-system-packages -e "."
 COPY alembic.ini .
 COPY alembic/ alembic/
 COPY app/ app/
+# model weights (.tzf/.onnx/.tpar) loaded via TINYASR_*_PATH
+COPY vendor/ vendor/
+# the engine .so always comes from the builder stage, never from the context
+COPY --from=tinyasr-builder /tinyasr/target/release/libtinyasr.so vendor/tinyasr/libtinyasr.so
 
 CMD ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency=1"]
