@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend + dev dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -e ".[dev]" numpy
+
+      - name: Run service unit tests (no GPU, no DB, no model download)
+        run: python -m pytest tests/test_services/ -q
