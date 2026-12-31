@@ -45,13 +45,21 @@ def summarize_session(self, session_id: int) -> dict:
                 )
                 campaign = camp_result.scalar_one_or_none()
 
-                context = campaign.general_context if campaign else None
+                # Rename speakers (speaker_N -> character names) before the LLM sees the transcript
+                from app.services.speaker_map import apply_speaker_map
+                transcription_text = apply_speaker_map(
+                    session.transcription, session.speaker_map
+                )
+
+                # Combine manual context + glossary + auto recap
+                from app.services.context import build_prompt_context
+                context = build_prompt_context(campaign)
                 custom_prompt = campaign.system_prompt if campaign else None
 
                 # Summarize
                 client = LLMClient()
                 summary = client.summarize(
-                    transcription=session.transcription,
+                    transcription=transcription_text,
                     context=context,
                     custom_prompt=custom_prompt,
                 )
@@ -67,6 +75,16 @@ def summarize_session(self, session_id: int) -> dict:
                 )
                 db.add(log2)
                 await db.commit()
+
+                # Refresh the campaign's auto recap so the NEXT session is
+                # summarized with an up-to-date "story so far". Best effort:
+                # a recap failure must not fail the summary that already succeeded.
+                if campaign:
+                    try:
+                        from app.services.context import update_campaign_recap
+                        await update_campaign_recap(db, campaign.id)
+                    except Exception as recap_err:
+                        logger.warning(f"Recap update failed (summary kept): {recap_err}")
 
                 return {"session_id": session_id, "status": "ready"}
 

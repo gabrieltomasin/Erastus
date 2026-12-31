@@ -7,7 +7,14 @@ from sqlalchemy.orm import selectinload
 from app.database import get_db
 from app.models.session import Session, SessionStatus
 from app.schemas.processing_log import ProcessingLogOut
-from app.schemas.session import SessionCreate, SessionDetail, SessionOut, SessionUpdate
+from app.schemas.session import (
+    SessionCreate,
+    SessionDetail,
+    SessionOut,
+    SessionUpdate,
+    SpeakerMapUpdate,
+)
+from app.services.speaker_map import validate_speaker_map
 
 router = APIRouter()
 
@@ -107,6 +114,50 @@ async def delete_session(session_id: int, db: AsyncSession = Depends(get_db)):
 
     await db.delete(session)
     await db.commit()
+
+
+@router.put("/{session_id}/speakers", response_model=SessionDetail)
+async def set_speaker_map(
+    session_id: int, data: SpeakerMapUpdate, db: AsyncSession = Depends(get_db)
+):
+    """Rename transcript speakers (speaker_N -> character names)."""
+    stmt = select(Session).where(Session.id == session_id)
+    result = await db.execute(stmt)
+    session = result.scalar_one_or_none()
+    if not session:
+        raise HTTPException(404, "Session not found")
+
+    try:
+        validate_speaker_map(data.speaker_map)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    session.speaker_map = data.speaker_map
+    await db.commit()
+    await db.refresh(session)
+    return await get_session(session_id, db)
+
+
+@router.post("/{session_id}/summarize", response_model=SessionDetail)
+async def summarize_now(session_id: int, db: AsyncSession = Depends(get_db)):
+    """(Re)generate only the summary — e.g. after renaming speakers or
+    editing the transcript. Requires an existing transcription."""
+    stmt = select(Session).where(Session.id == session_id)
+    result = await db.execute(stmt)
+    session = result.scalar_one_or_none()
+    if not session:
+        raise HTTPException(404, "Session not found")
+
+    if not session.transcription:
+        raise HTTPException(400, "Session has no transcription to summarize")
+
+    session.status = SessionStatus.SUMMARIZING
+    session.error_message = None
+    await db.commit()
+    from app.workers.summarize import summarize_session
+    summarize_session.delay(session_id)
+
+    return await get_session(session_id, db)
 
 
 @router.post("/{session_id}/retry", response_model=SessionDetail)

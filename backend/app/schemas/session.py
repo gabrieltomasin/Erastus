@@ -15,6 +15,11 @@ class ReorderRequest(BaseModel):
 class SessionUpdate(BaseModel):
     title: str | None = None
     final_summary: str | None = None
+    transcription: str | None = None
+
+
+class SpeakerMapUpdate(BaseModel):
+    speaker_map: dict[str, str]
 
 
 class SessionOut(BaseModel):
@@ -32,6 +37,7 @@ class SessionOut(BaseModel):
 class SessionDetail(SessionOut):
     audio_files: list[dict] | None = None
     transcription: str | None = None
+    speaker_map: dict[str, str] | None = None
     raw_summary: str | None = None
     final_summary: str | None = None
     error_message: str | None = None

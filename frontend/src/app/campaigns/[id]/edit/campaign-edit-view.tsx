@@ -23,6 +23,8 @@ export function CampaignEditView({ campaignId }: Props) {
   const [description, setDescription] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [context, setContext] = useState("");
+  const [glossary, setGlossary] = useState("");
+  const [regeneratingRecap, setRegeneratingRecap] = useState(false);
 
   async function load() {
     try {
@@ -32,6 +34,7 @@ export function CampaignEditView({ campaignId }: Props) {
       setDescription(data.description);
       setSystemPrompt(data.system_prompt || "");
       setContext(data.general_context || "");
+      setGlossary(data.glossary || "");
     } catch (err) {
       console.error("Failed to load campaign:", err);
     } finally {
@@ -54,6 +57,7 @@ export function CampaignEditView({ campaignId }: Props) {
           description: description,
           system_prompt: systemPrompt || null,
           general_context: context || null,
+          glossary: glossary || null,
         }),
       });
       await load();
@@ -90,6 +94,20 @@ export function CampaignEditView({ campaignId }: Props) {
 
   if (!campaign) {
     return <p className="text-center py-20 text-muted-foreground">Campanha não encontrada</p>;
+  }
+
+  async function handleRegenerateRecap() {
+    setRegeneratingRecap(true);
+    try {
+      await apiFetch<CampaignDetail>(`/campaigns/${campaignId}/regenerate-recap`, {
+        method: "POST",
+      });
+      await load();
+    } catch (err) {
+      console.error("Failed to regenerate recap:", err);
+    } finally {
+      setRegeneratingRecap(false);
+    }
   }
 
   return (
@@ -141,6 +159,21 @@ export function CampaignEditView({ campaignId }: Props) {
         </div>
 
         <div>
+          <label className="block text-sm font-medium mb-1">
+            Glossário da Campanha (nomes e termos oficiais)
+          </label>
+          <Textarea
+            value={glossary}
+            onChange={(e) => setGlossary(e.target.value)}
+            rows={5}
+            placeholder={"Kaelthar — paladino humano do grupo\nBrixânio — gnomo cleric\nVale de Umbrafenda — região onde a campanha começa"}
+          />
+          <p className="text-xs text-muted-foreground mt-1">
+            Injetado no prompt para o LLM usar as formas exatas — reduz erros de transcrição com nomes de fantasia.
+          </p>
+        </div>
+
+        <div>
           <div className="flex items-center justify-between mb-1">
             <label className="block text-sm font-medium">Contexto Geral da Campanha</label>
             <Button
@@ -166,6 +199,37 @@ export function CampaignEditView({ campaignId }: Props) {
           {campaign.context_updated_at && (
             <p className="text-xs text-muted-foreground mt-1">
               Última atualização: {new Date(campaign.context_updated_at).toLocaleString("pt-BR")}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-sm font-medium">Recap Automático (&quot;história até agora&quot;)</label>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleRegenerateRecap}
+              disabled={regeneratingRecap}
+            >
+              {regeneratingRecap ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
+              {regeneratingRecap ? "Gerando..." : "Regerar"}
+            </Button>
+          </div>
+          <div className="rounded-xl border border-border bg-card p-4 text-sm whitespace-pre-wrap min-h-[4rem]">
+            {campaign.recap || (
+              <span className="text-muted-foreground">
+                Gerado automaticamente após cada resumo. Injetado no prompt da próxima sessão.
+              </span>
+            )}
+          </div>
+          {campaign.recap_updated_at && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Última atualização: {new Date(campaign.recap_updated_at).toLocaleString("pt-BR")}
             </p>
           )}
         </div>

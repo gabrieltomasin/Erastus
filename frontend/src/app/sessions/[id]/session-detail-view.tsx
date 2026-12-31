@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { Dropzone } from "@/components/ui/dropzone";
 import { Modal } from "@/components/ui/modal";
+import { TranscriptReview } from "@/components/session/transcript-review";
 import { useSessionStatus } from "@/lib/hooks/use-session-status";
 
 interface Props {
@@ -265,12 +266,7 @@ export function SessionDetailView({ sessionId }: Props) {
       )}
 
       {session.transcription && (
-        <div className="mb-6">
-          <h2 className="text-sm font-semibold text-muted-foreground mb-2">Transcrição</h2>
-          <div className="rounded-xl border border-border bg-card p-4 text-sm whitespace-pre-wrap max-h-96 overflow-y-auto">
-            {session.transcription}
-          </div>
-        </div>
+        <TranscriptReview session={session} onChanged={refetch} />
       )}
 
       {session.final_summary && (
