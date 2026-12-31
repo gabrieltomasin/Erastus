@@ -156,3 +156,18 @@ async def regenerate_context(campaign_id: int, db: AsyncSession = Depends(get_db
         raise HTTPException(500, f"Failed to generate context: {e}")
 
     return await get_campaign(campaign_id, db)
+
+
+@router.post("/{campaign_id}/regenerate-recap", response_model=CampaignDetail)
+async def regenerate_recap(campaign_id: int, db: AsyncSession = Depends(get_db)):
+    """Regenerate the auto recap ('story so far') from all session summaries."""
+    from app.services.context import update_campaign_recap
+
+    try:
+        await update_campaign_recap(db, campaign_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        raise HTTPException(500, f"Failed to generate recap: {e}")
+
+    return await get_campaign(campaign_id, db)

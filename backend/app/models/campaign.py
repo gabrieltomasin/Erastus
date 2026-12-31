@@ -13,6 +13,9 @@ class Campaign(Base):
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str] = mapped_column(Text, default="")
     general_context: Mapped[str | None] = mapped_column(Text)
+    glossary: Mapped[str | None] = mapped_column(Text)
+    recap: Mapped[str | None] = mapped_column(Text)
+    recap_updated_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
     system_prompt: Mapped[str | None] = mapped_column(Text)
     context_updated_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime.datetime] = mapped_column(

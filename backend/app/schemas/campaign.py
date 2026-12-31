@@ -14,6 +14,7 @@ class CampaignUpdate(BaseModel):
     description: str | None = None
     system_prompt: str | None = None
     general_context: str | None = None
+    glossary: str | None = None
 
 
 class CampaignOut(BaseModel):
@@ -29,6 +30,9 @@ class CampaignOut(BaseModel):
 
 class CampaignDetail(CampaignOut):
     general_context: str | None = None
+    glossary: str | None = None
+    recap: str | None = None
+    recap_updated_at: datetime.datetime | None = None
     system_prompt: str | None = None
     context_updated_at: datetime.datetime | None = None
     sessions: list["SessionBrief"] = []

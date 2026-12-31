@@ -25,6 +25,7 @@ class Session(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
     audio_files: Mapped[list | None] = mapped_column(JSON, default=list)
     transcription: Mapped[str | None] = mapped_column(Text)
+    speaker_map: Mapped[dict | None] = mapped_column(JSON, default=dict)
     raw_summary: Mapped[str | None] = mapped_column(Text)
     final_summary: Mapped[str | None] = mapped_column(Text)
     status: Mapped[SessionStatus] = mapped_column(

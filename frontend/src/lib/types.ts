@@ -9,6 +9,9 @@ export interface Campaign {
 
 export interface CampaignDetail extends Campaign {
   general_context: string | null;
+  glossary: string | null;
+  recap: string | null;
+  recap_updated_at: string | null;
   system_prompt: string | null;
   context_updated_at: string | null;
   sessions: SessionBrief[];
@@ -25,6 +28,7 @@ export interface CampaignUpdate {
   description?: string;
   system_prompt?: string;
   general_context?: string;
+  glossary?: string;
 }
 
 export interface SessionBrief {
@@ -50,6 +54,7 @@ export interface Session {
 export interface SessionDetail extends Session {
   audio_files: AudioFile[] | null;
   transcription: string | null;
+  speaker_map: Record<string, string> | null;
   raw_summary: string | null;
   final_summary: string | null;
   error_message: string | null;
@@ -80,4 +85,5 @@ export interface SessionCreate {
 export interface SessionUpdate {
   title?: string;
   final_summary?: string;
+  transcription?: string;
 }
